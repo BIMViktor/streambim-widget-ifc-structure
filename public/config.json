@@ -1,0 +1,7 @@
+{
+  "wasm": {
+    "pyodide_url": "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/",
+    "wheel_url": "https://cdn.jsdelivr.net/gh/IfcOpenShell/wasm-wheels@main/ifcopenshell-0.8.2+d50e806-cp312-cp312-emscripten_3_1_58_wasm32.whl",
+    "cache_version": "v4"
+  }
+}
