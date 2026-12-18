@@ -315,7 +315,6 @@ export default function IFCStructure() {
     <div className="widget flex flex-col text-sm">
       {/* Header */}
       <header className="widget-bar shrink-0 border-b px-4 py-3 flex flex-wrap items-baseline gap-x-3 gap-y-1">
-        <StreamBimLogo />
         <h1 className="text-base font-semibold tracking-tight">IFC Structure</h1>
         <span className="text-[9px] widget-muted font-mono">v1.2</span>
         {state.result && (
@@ -796,21 +795,6 @@ function DropZone({ file, accept, label, onFile }: {
           <span className="text-xs widget-muted">{label}</span>
         )}
       </button>
-    </div>
-  );
-}
-
-function StreamBimLogo() {
-  return (
-    <div className="flex items-center gap-1.5">
-      <svg width="18" height="18" viewBox="0 0 28 28" fill="none">
-        <polygon points="14,2 26,8 14,14 2,8" fill="var(--accent)" />
-        <polygon points="2,8 14,14 14,26 2,20" fill="#8a9200" />
-        <polygon points="26,8 14,14 14,26 26,20" fill="#a8b800" />
-      </svg>
-      <span className="font-semibold text-sm leading-none">
-        StreamBIM
-      </span>
     </div>
   );
 }

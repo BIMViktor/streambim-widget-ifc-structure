@@ -1,0 +1,21 @@
+{
+  "widgets": [
+    {
+      "id": "ifc-structure",
+      "messageKey": "IFCStructure",
+      "name": "IFC Structure",
+      "rootUrl": "https://ifc-structure.vercel.app"
+    }
+  ],
+  "sources": [
+    {
+      "embed": true,
+      "widget": "ifc-structure",
+      "lookups": [],
+      "name": "IFC Structure",
+      "url": {
+        "baseUrl": "https://ifc-structure.vercel.app"
+      }
+    }
+  ]
+}
