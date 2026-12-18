@@ -1,4 +1,4 @@
-import type { HierarchyResult, TreeNode } from "./hierarchy-types";
+import type { HierarchyResult, PropertyGroup, TreeNode } from "./hierarchy-types";
 import { extractFileDescriptionStrings, extractFileSchema, resolveMvd } from "./mvd";
 import { decodeIfcString } from "./ifc-step-string";
 import {
@@ -16,6 +16,20 @@ import {
   isIfcSpatialEntityType,
   toIfcType,
 } from "./ifc-type-meta";
+import {
+  elementSpecificGroup,
+  fileHeaderGroup,
+  locationGroup,
+  parseDefinesByProperties,
+  parseFileHeader,
+  parsePropertySet,
+  parsePropertyValue,
+  parseRefList,
+  psetGroup,
+  splitStepArgs,
+  type ParsedProperty,
+  type ParsedPropertySet,
+} from "./ifc-properties";
 
 const MAX_GROUP_ITEMS = 150;
 const MAX_PROJECT_PROPS = 40;
@@ -41,6 +55,7 @@ type EntityInfo = {
   name: string;
   /** Room/space long name (Revit LongName / Description). */
   longName?: string;
+  args: string[];
 };
 
 /** Skip element-level psets when collecting project metadata. */
@@ -70,6 +85,9 @@ function parseEntityLine(line: string): EntityInfo | null {
   if (!m) return null;
   const id = Number(m[1]);
   const type = m[2].toUpperCase();
+  const open = line.indexOf("(");
+  const close = line.lastIndexOf(")");
+  const args = open >= 0 && close > open ? splitStepArgs(line.slice(open + 1, close)) : [];
   const strings = extractQuotedStrings(line);
   const guid = strings[0] ?? "";
   const name =
@@ -80,7 +98,7 @@ function parseEntityLine(line: string): EntityInfo | null {
     type === "IFCSPACE" && strings.length > 2
       ? (strings[2] ?? "").trim() || undefined
       : undefined;
-  return { id, type, guid, name, longName };
+  return { id, type, guid, name, longName, args };
 }
 
 function extractQuotedStrings(line: string): string[] {
@@ -107,29 +125,6 @@ function extractQuotedStrings(line: string): string[] {
 
 function isSpatialType(type: string): boolean {
   return isIfcSpatialEntityType(type);
-}
-
-function parseRefList(raw: string): number[] {
-  const ids: number[] = [];
-  for (const m of raw.matchAll(/#(\d+)/g)) ids.push(Number(m[1]));
-  return ids;
-}
-
-function splitStepArgs(args: string): string[] {
-  const parts: string[] = [];
-  let depth = 0;
-  let start = 0;
-  for (let i = 0; i < args.length; i++) {
-    const ch = args[i];
-    if (ch === "(") depth++;
-    else if (ch === ")") depth--;
-    else if (ch === "," && depth === 0) {
-      parts.push(args.slice(start, i).trim());
-      start = i + 1;
-    }
-  }
-  parts.push(args.slice(start).trim());
-  return parts;
 }
 
 function parseAggregateParent(line: string): { parent: number; children: number[] } | null {
@@ -166,39 +161,6 @@ function addChildren(map: Map<number, number[]>, parent: number, children: numbe
   const list = map.get(parent) ?? [];
   list.push(...children);
   map.set(parent, list);
-}
-
-function parsePropertySet(line: string): { id: number; name: string; props: number[] } | null {
-  const m = line.match(/^#(\d+)\s*=\s*IFCPROPERTYSET\s*\(/i);
-  if (!m) return null;
-  const id = Number(m[1]);
-  const strings = extractQuotedStrings(line);
-  const name = strings[0] ?? "";
-  const propsMatch = line.match(/\((#[0-9]+(?:,#[0-9]+)*)\)\s*;\s*$/);
-  return { id, name, props: propsMatch ? parseRefList(propsMatch[1]) : [] };
-}
-
-function parsePropertyValue(line: string): { id: number; name: string; value: string } | null {
-  const m = line.match(/^#(\d+)\s*=\s*IFCPROPERTYSINGLEVALUE\s*\(/i);
-  if (!m) return null;
-  const id = Number(m[1]);
-  const strings = extractQuotedStrings(line);
-  const name = (strings[0] ?? "").trim();
-  let value = strings[1] ?? "";
-  if (!value) {
-    const textMatch = line.match(/IFCTEXT\s*\(\s*'((?:\\'|[^'])*)'/i);
-    if (textMatch) value = decodeIfcString(textMatch[1].replace(/\\'/g, "'"));
-  }
-  return { id, name, value };
-}
-
-function parseDefinesByProperties(line: string): { objectId: number; psetId: number } | null {
-  const m = line.match(/^#(\d+)\s*=\s*IFCRELDEFINESBYPROPERTIES\s*\(/i);
-  if (!m) return null;
-  const open = line.indexOf("(");
-  const refs = [...line.slice(open + 1, line.lastIndexOf(")")).matchAll(/#(\d+)/g)].map((x) => Number(x[1]));
-  if (refs.length < 2) return null;
-  return { objectId: refs[refs.length - 2], psetId: refs[refs.length - 1] };
 }
 
 function formatSpaceName(ent: EntityInfo): string {
@@ -398,16 +360,16 @@ function hash(s: string): number {
 /** Project-level property sets (IfcRelDefinesByProperties → IfcProject). Works for any exporter. */
 function collectProjectMetadata(
   projectId: number | null,
-  definesByProps: { objectId: number; psetId: number }[],
-  propertySets: Map<number, { name: string; props: number[] }>,
-  propertyValues: Map<number, { name: string; value: string }>,
+  definesByProps: { objectIds: number[]; psetId: number }[],
+  propertySets: Map<number, ParsedPropertySet>,
+  propertyValues: Map<number, ParsedProperty>,
 ): Record<string, string> | undefined {
   if (projectId == null) return undefined;
   const setup: Record<string, string> = {};
   let count = 0;
 
   for (const rel of definesByProps) {
-    if (rel.objectId !== projectId || count >= MAX_PROJECT_PROPS) continue;
+    if (!rel.objectIds.includes(projectId) || count >= MAX_PROJECT_PROPS) continue;
     const pset = propertySets.get(rel.psetId);
     if (!pset?.name || ELEMENT_PSET_RE.test(pset.name)) continue;
 
@@ -423,6 +385,56 @@ function collectProjectMetadata(
   }
 
   return Object.keys(setup).length ? setup : undefined;
+}
+
+function buildPropertiesById(
+  projectId: number | null,
+  entities: Map<number, EntityInfo>,
+  containedIds: Set<number>,
+  definesByProps: { objectIds: number[]; psetId: number }[],
+  propertySets: Map<number, ParsedPropertySet>,
+  propertyValues: Map<number, ParsedProperty>,
+  headerGroup: PropertyGroup,
+  fileName: string,
+): Record<number, PropertyGroup[]> {
+  const psetsByObject = new Map<number, PropertyGroup[]>();
+  for (const rel of definesByProps) {
+    const pset = propertySets.get(rel.psetId);
+    if (!pset) continue;
+    const group = psetGroup(pset, propertyValues);
+    if (!group) continue;
+    for (const oid of rel.objectIds) {
+      const list = psetsByObject.get(oid) ?? [];
+      list.push(group);
+      psetsByObject.set(oid, list);
+    }
+  }
+
+  const targetIds = new Set<number>(psetsByObject.keys());
+  if (projectId != null) targetIds.add(projectId);
+  for (const id of containedIds) targetIds.add(id);
+  for (const [id, ent] of entities) {
+    if (ent.type === "IFCPROJECT" || isSpatialType(ent.type)) targetIds.add(id);
+  }
+
+  const out: Record<number, PropertyGroup[]> = {};
+  for (const id of targetIds) {
+    const ent = entities.get(id);
+    if (!ent) continue;
+    const groups: PropertyGroup[] = [];
+    const specific = elementSpecificGroup(
+      ent.type,
+      ent.args,
+      id === projectId ? fileName : undefined,
+    );
+    if (specific.rows.length) groups.push(specific);
+    if (id === projectId && headerGroup.rows.length) groups.push(headerGroup);
+    const location = locationGroup(ent.type, ent.args);
+    if (location) groups.push(location);
+    groups.push(...(psetsByObject.get(id) ?? []));
+    if (groups.length) out[id] = groups;
+  }
+  return out;
 }
 
 export function detectIfcSchema(buffer: ArrayBuffer): string {
@@ -443,9 +455,9 @@ export function parseSpatialHierarchy(buffer: ArrayBuffer): HierarchyResult {
 
   const entities = new Map<number, EntityInfo>();
   const childrenOf = new Map<number, number[]>();
-  const propertySets = new Map<number, { name: string; props: number[] }>();
-  const propertyValues = new Map<number, { name: string; value: string }>();
-  const definesByProps: { objectId: number; psetId: number }[] = [];
+  const propertySets = new Map<number, ParsedPropertySet>();
+  const propertyValues = new Map<number, ParsedProperty>();
+  const definesByProps: { objectIds: number[]; psetId: number }[] = [];
   let productCount = 0;
   const containedIds = new Set<number>();
   let projectId: number | null = null;
@@ -476,10 +488,10 @@ export function parseSpatialHierarchy(buffer: ArrayBuffer): HierarchyResult {
     }
 
     const pset = parsePropertySet(trimmed);
-    if (pset) propertySets.set(pset.id, { name: pset.name, props: pset.props });
+    if (pset) propertySets.set(pset.id, pset);
 
     const prop = parsePropertyValue(trimmed);
-    if (prop) propertyValues.set(prop.id, { name: prop.name, value: prop.value });
+    if (prop) propertyValues.set(prop.id, prop);
 
     const relDef = parseDefinesByProperties(trimmed);
     if (relDef) definesByProps.push(relDef);
@@ -501,7 +513,19 @@ export function parseSpatialHierarchy(buffer: ArrayBuffer): HierarchyResult {
   const treeRules = getTreeBuildRules(family, profile);
   const includeElements = shouldIncludeElements(treeRules, containedCount);
 
+  const fileHeader = parseFileHeader(text);
+  const headerGroup = fileHeaderGroup(fileHeader);
   const setup = collectProjectMetadata(projectId, definesByProps, propertySets, propertyValues);
+  const propertiesById = buildPropertiesById(
+    projectId,
+    entities,
+    containedIds,
+    definesByProps,
+    propertySets,
+    propertyValues,
+    headerGroup,
+    fileHeader.fileName,
+  );
   const tree = projectId != null
     ? buildTree(projectId, entities, childrenOf, treeRules, includeElements, new Set())
     : { id: -1, type: "IfcProject", name: "(empty)", guid: "", children: [] };
@@ -513,5 +537,6 @@ export function parseSpatialHierarchy(buffer: ArrayBuffer): HierarchyResult {
     viewDefinition,
     mvd,
     setup,
+    propertiesById,
   };
 }

@@ -250,7 +250,6 @@ export function groupLabel(ifcType: string): string {
 }
 
 export const NEUTRAL_DOT = "#64748b";
-export const NEUTRAL_LABEL = "#cbd5e1";
 
 /** Spatial levels that receive hierarchy colors (down to *Part levels). */
 export function isSpatialLevelType(ifcType: string): boolean {

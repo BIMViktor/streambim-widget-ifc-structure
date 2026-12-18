@@ -1,6 +1,6 @@
 # IFC Structure
 
-Browse an IFC model as a searchable spatial tree and highlight or locate elements in the StreamBIM viewer. Load a published IFC model from the current StreamBIM project or open a local `.ifc` file.
+Browse an IFC model as a searchable spatial tree, inspect and filter by IFC properties, and highlight or locate elements in the StreamBIM viewer. Load a published IFC model from the current StreamBIM project or open a local `.ifc` file.
 
 [Open IFC Structure](https://ifc-structure.vercel.app) · [StreamBIM Widget Hub](https://streambim-widgets.pages.dev/)
 

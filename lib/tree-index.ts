@@ -1,4 +1,10 @@
-import type { TreeNode } from "./hierarchy-types";
+import type { PropertyGroup, TreeNode } from "./hierarchy-types";
+
+export type PropertyFilter = {
+  name: string;
+  value: string;
+  type: string;
+};
 
 export type TreeIndex = {
   rootId: number;
@@ -84,4 +90,52 @@ export function mergeIntoSet(base: Set<number>, ids: number[]): Set<number> {
   const next = new Set(base);
   for (const id of ids) next.add(id);
   return next;
+}
+
+export function nodeHasProperty(
+  nodeId: number,
+  propertiesById: Record<number, PropertyGroup[]> | undefined,
+  name: string,
+  value: string,
+): boolean {
+  const groups = propertiesById?.[nodeId];
+  if (!groups) return false;
+  const n = name.toLowerCase();
+  const v = value.toLowerCase();
+  return groups.some((g) =>
+    g.rows.some((r) => r.name.toLowerCase() === n && r.value.toLowerCase() === v),
+  );
+}
+
+/** Instance ids of `filter.type` that have the given property name+value. */
+export function findPropertyMatchIds(
+  root: TreeNode,
+  propertiesById: Record<number, PropertyGroup[]> | undefined,
+  filter: PropertyFilter,
+): number[] {
+  const ids: number[] = [];
+  const type = filter.type.toLowerCase();
+  function walk(node: TreeNode): void {
+    if (node.type.toLowerCase() === type && nodeHasProperty(node.id, propertiesById, filter.name, filter.value)) {
+      ids.push(node.id);
+    }
+    for (const child of node.children) walk(child);
+    for (const child of node.lazyChildren ?? []) walk(child);
+  }
+  walk(root);
+  return ids;
+}
+
+/** Match ids plus every ancestor so the tree can stay expanded to hits. */
+export function visibleIdsForMatches(matchIds: number[], index: TreeIndex): Set<number> {
+  const visible = new Set<number>([index.rootId]);
+  for (const id of matchIds) {
+    const path = index.pathById.get(id);
+    if (!path) {
+      visible.add(id);
+      continue;
+    }
+    for (const pid of path) visible.add(pid);
+  }
+  return visible;
 }
