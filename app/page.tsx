@@ -38,7 +38,7 @@ const COPY = {
   dropHint: "Or drop a local IFC model:",
   dropZone: "Drop IFC model here or click to browse",
   reading: "Reading IFC model…",
-  downloading: "Downloading IFC model from StreamBIM…",
+  downloading: "Loading…",
   parsing: (schema: string) => `Parsing ${schema} model…`,
   load: "Load IFC model",
   reload: "Reload model",
